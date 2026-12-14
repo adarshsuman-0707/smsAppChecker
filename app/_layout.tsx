@@ -1,40 +1,51 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import 'react-native-reanimated';
 
-import { useColorScheme } from '@/hooks/useColorScheme';
+import { startMonitoring } from '@/src/services/sms/monitor';
+import { smsProvider } from '@/src/services/sms/SmsProvider';
+import { settings } from '@/src/services/storage/settings';
 
-// Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
-  const [loaded] = useFonts({
-    SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
-  });
+  const router = useRouter();
+  const [loaded] = useFonts({ SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf') });
+  const [ready, setReady] = useState(false);
+
+  // First launch gate: no consent -> onboarding. Consent + opt-in + permission -> start SMS monitoring.
+  useEffect(() => {
+    (async () => {
+      const consent = await settings.hasConsent();
+      if (!consent) {
+        setReady(true);
+        router.replace('/onboarding');
+        return;
+      }
+      if ((await settings.isMonitorEnabled()) && (await smsProvider.hasAccess())) startMonitoring();
+      setReady(true);
+    })();
+  }, [router]);
 
   useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
+    if (loaded && ready) SplashScreen.hideAsync();
+  }, [loaded, ready]);
 
-  if (!loaded) {
-    return null;
-  }
+  if (!loaded || !ready) return null;
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={DarkTheme}>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="onboarding" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="message/[id]" options={{ title: 'Message details' }} />
         <Stack.Screen name="+not-found" />
-         <Stack.Screen name="Explore" />
       </Stack>
-      <StatusBar style="auto" />
+      <StatusBar style="light" />
     </ThemeProvider>
   );
 }

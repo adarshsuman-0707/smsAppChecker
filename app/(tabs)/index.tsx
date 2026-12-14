@@ -1,122 +1,107 @@
-import { Image, StyleSheet, Platform, View, TouchableOpacity } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Linking, Pressable, Text, View } from 'react-native';
 
-import { HelloWave } from '@/components/HelloWave';
-import ParallaxScrollView from '@/components/ParallaxScrollView';
-import { ThemedText } from '@/components/ThemedText';
-import { ThemedView } from '@/components/ThemedView';
-import { IconSymbol } from '@/components/ui/IconSymbol';
+import { useScans } from '@/src/features/hooks/useScans';
+import { predictionLabel, predictionTone, space, useTheme } from '@/src/design/tokens';
+import { smsProvider } from '@/src/services/sms/SmsProvider';
+import { computeStats, securityScore } from '@/src/services/storage/stats';
+import { settings } from '@/src/services/storage/settings';
+import { Badge, BarChart, Body, Button, Card, EmptyState, StatTile, SummaryRow, Title } from '@/src/ui';
+import { Gauge } from '@/src/ui/Gauge';
+import { Screen } from '@/src/ui/Screen';
 
-export default function HomeScreen() {
-  const navigation = useNavigation(); // To navigate to other screens when needed
+const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 
-  const handleCheckSpam = () => {
-    navigation.navigate('explore'); // Navigate to the Explore tab or any screen you want
-  };
+export default function Home() {
+  const t = useTheme();
+  const router = useRouter();
+  const { scans, loading } = useScans();
+  const [active, setActive] = useState(false);
+  useFocusEffect(useCallback(() => {
+    (async () => setActive((await settings.isMonitorEnabled()) && (await smsProvider.hasAccess())))();
+  }, []));
+
+  const s = computeStats(scans);
+  const score = securityScore(scans);
+  const sub = score === null ? 'No data yet' : score >= 80 ? 'Protected' : score >= 50 ? 'Be careful' : 'At risk';
 
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/emailspam.webp')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title" style={styles.welcomeText}>Welcome to SMS Spam Detector!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-
-      <View style={styles.infoContainer}>
-        <ThemedText style={styles.introText}>
-          SMS spam can clutter your inbox with unwanted messages, often containing promotional content or even malicious links.
-          Our app uses machine learning to analyze incoming messages and detect whether they are spam or not.
-        </ThemedText>
+    <Screen>
+      <View>
+        <Text style={{ color: t.muted }}>{hello()}</Text>
+        <Title size={26}>Security Dashboard</Title>
       </View>
 
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Input SMS</ThemedText>
-        <ThemedText>
-          Enter the text of an SMS message you received, and the app will check if it's spam.
-        </ThemedText>
-      </ThemedView>
+      <ProtectionBanner active={active} onPress={() => router.push('/(tabs)/settings')} />
 
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 2: Analyze Spam</ThemedText>
-        <ThemedText>
-          Once you input the message, click "Check Spam" and let the app analyze it using a trained machine learning model.
-        </ThemedText>
-      </ThemedView>
-
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: View Results</ThemedText>
-        <ThemedText>
-          After analysis, the app will tell you whether the message is spam or not. You can easily manage your inbox.
-        </ThemedText>
-      </ThemedView>
-
-      <View style={styles.ctaContainer}>
-        <TouchableOpacity style={styles.ctaButton} onPress={handleCheckSpam}>
-          <IconSymbol size={24} name="paperplane.fill" color="white" />
-          <ThemedText style={styles.ctaButtonText}>Check SMS for Spam</ThemedText>
-        </TouchableOpacity>
+      <View style={{ alignItems: 'center' }}>
+        <Gauge value={score} label="Security score" sub={sub} />
+        <Body muted style={{ textAlign: 'center', marginTop: space.xs }}>
+          {score === null ? 'Scan a message or link to get your score.' : '100 − 4 per threat this week (max 60) − 10 if nothing scanned this week'}
+        </Body>
       </View>
-    </ParallaxScrollView>
+
+      <View style={{ flexDirection: 'row', gap: space.md }}>
+        <StatTile label="Spam" value={s.spam} tone="danger" />
+        <StatTile label="Suspicious" value={s.suspicious} tone="warning" />
+        <StatTile label="Safe" value={s.safe} tone="success" />
+      </View>
+
+      <Card>
+        <Title size={17}>Statistical summary</Title>
+        <View style={{ gap: space.sm, marginTop: space.md }}>
+          <SummaryRow icon="📅" title="Scanned today" value={String(s.scannedToday)} sub={`${s.today} threat${s.today === 1 ? '' : 's'}`} />
+          <SummaryRow icon="🗓️" title="Last 7 days" value={String(s.scannedWeek)} />
+          <SummaryRow icon="📊" title="Last 30 days" value={String(s.scannedMonth)} />
+        </View>
+        <View style={{ height: space.lg }} />
+        <BarChart data={s.daily} />
+      </Card>
+
+      <Card>
+        <Title size={17}>Recent activity</Title>
+        {loading ? null : s.recent.length === 0 ? (
+          <EmptyState title="No scans yet" message="Check a message or link to see activity here."
+            action={<Button title="Scan now" onPress={() => router.push('/(tabs)/scan')} />} />
+        ) : (
+          <View style={{ gap: space.sm, marginTop: space.md }}>
+            {s.recent.map((r) => (
+              <View key={r.id} style={{ gap: 4 }}>
+                <Badge label={predictionLabel(r.prediction)} tone={predictionTone(r.prediction)} />
+                <Body numberOfLines={2}>{r.body}</Body>
+              </View>
+            ))}
+          </View>
+        )}
+      </Card>
+
+      <Card>
+        <Title size={17}>Quick actions</Title>
+        <View style={{ gap: space.sm, marginTop: space.md }}>
+          <SummaryRow icon="💬" title="Scan a message" sub="Check an SMS or WhatsApp text" onPress={() => router.push('/(tabs)/scan')} />
+          <SummaryRow icon="🔗" title="Scan a link" sub="Look for phishing signs" onPress={() => router.push({ pathname: '/(tabs)/scan', params: { mode: 'url' } })} />
+          <SummaryRow icon="🎓" title="Learn & quiz" sub="Spot scams in seconds" onPress={() => router.push('/(tabs)/learn')} />
+          <SummaryRow icon="🚨" title="Report cyber fraud" sub="Helpline 1930" onPress={() => Linking.openURL('tel:1930')} />
+        </View>
+      </Card>
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 50, // Adjust margin for better visibility
-    marginBottom: 30,
-  },
-  welcomeText: {
-    fontSize: 30,
-    fontWeight: 'bold',
-    color: '#2D3A3A',
-    textAlign: 'center',
-    marginTop: 10,
-  },
-  infoContainer: {
-    marginBottom: 20,
-    alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  introText: {
-    fontSize: 18,
-    textAlign: 'center',
-    color: '#555',
-    marginBottom: 15,
-  },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 20,
-  },
-  reactLogo: {
-   width:'100%',
-   height:'100%',
-  },
-  ctaContainer: {
-    marginTop: 30,
-    alignItems: 'center',
-  },
-  ctaButton: {
-    flexDirection: 'row',
-    backgroundColor: '#1D3D47',
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 50,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ctaButtonText: {
-    color: 'white',
-    fontSize: 18,
-    marginLeft: 10,
-    fontWeight: 'bold',
-  }
-});
+function ProtectionBanner({ active, onPress }: { active: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress}>
+      <Card style={{ padding: space.md }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          <MaterialCommunityIcons name={active ? 'shield-check' : 'shield-off-outline'} size={22} color={active ? t.success : t.warning} />
+          <Text style={{ color: t.text, flex: 1 }}>
+            {active ? 'Automatic SMS protection is active' : 'Automatic SMS protection is off. Tap to set up.'}
+          </Text>
+        </View>
+      </Card>
+    </Pressable>
+  );
+}

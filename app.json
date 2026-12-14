@@ -2,7 +2,7 @@
   "expo": {
     "name": "smsSpamapp",
     "slug": "smsSpamapp",
-    "owner": "adasuman", 
+    "owner": "adasuman",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -19,10 +19,7 @@
       },
       "package": "com.adasum.smsSpamapp",
       "permissions": [
-        "RECEIVE_SMS",
-        "READ_SMS",
-        "SMS_RECEIVE",
-        "SMS_READ"
+        "RECEIVE_SMS"
       ]
     },
     "web": {

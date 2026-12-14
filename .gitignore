@@ -36,3 +36,6 @@ yarn-error.*
 *.tsbuildinfo
 
 app-example
+
+# nested backend repo (has its own git)
+SMSSPAMBACKEND/
